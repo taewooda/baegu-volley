@@ -3448,25 +3448,32 @@ function netRtcNewPc(preserveIce){
   var pc;
   try{
     /* STUN lets the direct channel cross home routers; without it
-       direct only ever worked on the same Wi-Fi. A public TURN relay
-       on port 443 covers strict NATs and networks that block every
-       other port (its demo credentials are published for exactly
-       this use; the data channel itself stays DTLS-encrypted, so
-       the TURN server only ever sees ciphertext). The MQTT relays
-       stay as fallback, and the handshake still rides the encrypted
-       relay. */
+       direct only ever worked on the same Wi-Fi. TURN relays cover
+       strict NATs and networks that block every other port (the data
+       channel itself stays DTLS-encrypted, so the TURN server only
+       ever sees ciphertext). The MQTT relays stay as fallback, and
+       the handshake still rides the encrypted relay. */
     pc=new RTCPeerConnection({
       iceServers:[
       {urls:"stun:stun.l.google.com:19302"},
       {urls:"stun:stun1.l.google.com:19302"},
-      /* public TURN on 443 (openrelay demo credentials) — only used
-         when both phones are behind strict NATs; on the same Wi-Fi
-         host/mDNS candidates connect in milliseconds without it */
-      {urls:["turn:openrelay.metered.ca:443?transport=tcp",
-             "turns:openrelay.metered.ca:443?transport=tcp",
-             "turn:openrelay.metered.ca:443",
-             "turn:openrelay.metered.ca:80"],
-       username:"openrelayproject",credential:"openrelayproject"}],
+      {urls:"stun:stun.relay.metered.ca:80"},
+      /* dedicated Metered TURN (TURN on UDP 443/80 first for lower
+         latency on LTE, TCP/TLS as fallback) — only used when both
+         phones are behind strict NATs; on the same Wi-Fi host/mDNS
+         candidates connect in milliseconds without it */
+      {urls:"turn:global.relay.metered.ca:443",
+       username:"56bddf98c597b0b14f6487bd",
+       credential:"mVqBQ36XYhl6vV5m"},
+      {urls:"turns:global.relay.metered.ca:443?transport=tcp",
+       username:"56bddf98c597b0b14f6487bd",
+       credential:"mVqBQ36XYhl6vV5m"},
+      {urls:"turn:global.relay.metered.ca:80",
+       username:"56bddf98c597b0b14f6487bd",
+       credential:"mVqBQ36XYhl6vV5m"},
+      {urls:"turn:global.relay.metered.ca:80?transport=tcp",
+       username:"56bddf98c597b0b14f6487bd",
+       credential:"mVqBQ36XYhl6vV5m"}],
       /* a small pre-gathered pool means host candidates exist the
          moment the offer is made; mux/bundle are the defaults on
          modern browsers but stated explicitly so a permissive
