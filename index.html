@@ -155,7 +155,7 @@
   .online-status{min-height:20px;margin-top:7px;color:#ffd166;font-weight:900;font-size:14px;line-height:1.4}
   .online-note{color:rgba(234,244,253,.72);font-size:11.5px;font-weight:700}
   #netOverlay .room-code{font-family:"Jua",sans-serif;color:#ffd166;
-    font-size:clamp(54px,13vmin,94px);letter-spacing:10px;line-height:1.1;padding-left:10px;
+    font-size:clamp(54px,13vmin,94px);letter-spacing:16px;line-height:1.1;padding-left:16px;
     text-shadow:0 4px 0 rgba(18,42,66,.5),0 14px 30px rgba(0,0,0,.45)}
   #netOverlay .net-msg{color:#fff;font-weight:900;font-size:clamp(15px,2.8vmin,19px);line-height:1.6;
     background:linear-gradient(180deg,rgba(26,58,88,.93),rgba(14,36,58,.93));
@@ -347,7 +347,7 @@
       <div class="online-row">
         <button class="pick-btn online-btn" id="createRoomBtn" type="button">방 만들기 · 하준</button>
         <span class="online-or">또는</span>
-        <input id="roomCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" placeholder="방 코드" aria-label="방 코드 입력" enterkeyhint="go">
+        <input id="roomCodeInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4" placeholder="숫자 4자리" aria-label="방 코드 숫자 4자리 입력" enterkeyhint="go">
         <button class="pick-btn online-btn" id="joinRoomBtn" type="button">입장 · 하윤</button>
       </div>
       <div class="online-status" id="onlineStatus" aria-live="polite"></div>
@@ -358,7 +358,7 @@
 
   <div class="overlay" id="netOverlay" hidden>
     <div class="big" id="netTitle">방 코드</div>
-    <div class="room-code" id="roomCodeBig">------</div>
+    <div class="room-code" id="roomCodeBig">----</div>
     <div class="net-msg" id="netMsg">상대 폰에서 같은 게임을 열고 이 코드를 입력해요</div>
     <button class="start-btn" id="netCancelBtn" type="button">취소</button>
   </div>
@@ -1939,7 +1939,10 @@ function randChars(alphabet,n){
   for(i=0;i<n;i++)out+=alphabet[(buf?buf[i]:Math.floor(Math.random()*4294967296))%alphabet.length];
   return out;
 }
-function randCode(){return randChars("ABCDEFGHJKMNPQRSTUVWXYZ23456789",6);}
+/* 4-digit numeric room code (1000-9999): easy for the kids to read
+   aloud and type on a phone number pad. No leading zero, so the code
+   on screen is exactly what they type. */
+function randCode(){return randChars("123456789",1)+randChars("0123456789",3);}
 function randId(n){return randChars("abcdefghijklmnopqrstuvwxyz0123456789",n);}
 function r1(v){return Math.round(v*10)/10;}
 function r2(v){return Math.round(v*100)/100;}
@@ -2269,7 +2272,7 @@ function netDeriveRoom(code){
   /* 128 SHA-256 rounds: sub-millisecond on every phone and identical
      with or without crypto.subtle (the old 120,000-round PBKDF2
      fallback stalled room create/join for seconds, and it was only
-     needed to match a 256-bit key from a 6-character room code). */
+     needed to match a 256-bit key from a 4-digit room code). */
   var seed=new TextEncoder().encode("baegu-volley-v2|"+code+"|baegu");
   var h=sha256Bytes(seed);
   var round=new Uint8Array(36);
@@ -2739,21 +2742,23 @@ function netCreateRoom(){
   }).catch(function(){netCryptoUnavailable();});
 }
 function netNormalizeCode(raw){
-  /* full-width latin from a Korean IME, spaces and hyphens typed
-     while reading the code aloud, lower case: all the same code */
+  /* room code is 4 digits: full-width digits from a Korean IME,
+     spaces and hyphens typed while reading it aloud are all dropped
+     so only up to 4 ASCII digits remain */
   return String(raw||"")
     .replace(/[\uFF01-\uFF5E]/g,function(ch){
       return String.fromCharCode(ch.charCodeAt(0)-0xFEE0);
     })
-    .toUpperCase().replace(/[^A-Z0-9]/g,"");
+    .replace(/[^0-9]/g,"").slice(0,4);
 }
 function netJoinRoom(){
   if(net.mode)return;
-  var code=netNormalizeCode($("roomCodeInput").value);
-  if(!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(code)){
-    $("onlineStatus").textContent=code.length===6
-      ?"코드에 없는 글자가 있어요. 방장 화면의 코드를 다시 봐 주세요"
-      :"방 코드 6자리를 입력해 주세요";
+  var rawIn=String($("roomCodeInput").value||"");
+  var code=netNormalizeCode(rawIn);
+  if(!/^[0-9]{4}$/.test(code)){
+    $("onlineStatus").textContent=/[^\d\uFF10-\uFF19\s\-]/.test(rawIn)
+      ?"방 코드는 숫자 4자리예요. 방장 화면의 숫자를 다시 확인해 주세요"
+      :"방 코드 숫자 4자리를 입력해 주세요";
     return;
   }
   ac();
@@ -2783,6 +2788,18 @@ $("createRoomBtn").addEventListener("click",netCreateRoom);
 $("joinRoomBtn").addEventListener("click",netJoinRoom);
 $("roomCodeInput").addEventListener("keydown",function(e){
   if(e.key==="Enter")netJoinRoom();
+});
+/* keep only digits while typing/pasting, so letters or a 5th digit
+   can never stay in the box */
+$("roomCodeInput").addEventListener("input",function(){
+  var v=netNormalizeCode(this.value);
+  if(this.value!==v)this.value=v;
+});
+/* pasted text ("12 34", "12-34") is cleaned before maxlength can cut it */
+$("roomCodeInput").addEventListener("paste",function(e){
+  var cd=e.clipboardData||window.clipboardData;
+  var text=cd&&cd.getData?cd.getData("text"):"";
+  if(text){e.preventDefault();this.value=netNormalizeCode(text);}
 });
 $("netCancelBtn").addEventListener("click",netLeaveToMenu);
 
@@ -3126,12 +3143,27 @@ function netApplySnapshot(msg){
        it changed direction. Track the minimum with an asymmetric
        filter (quick down, slow drift up) and cap the extrapolation
        at 0.13s so relay jitter can never fling the ball far ahead. */
+    /* Path-aware extrapolation: over the direct WebRTC link
+       (20-30ms RTT) a single late Wi-Fi packet is small, so letting
+       one jittered snapshot extrapolate the ball far ahead — and
+       then dropping back on the next — swung the ball back and forth.
+       Direct caps extrapolation at 65ms and smooths gently; relay
+       keeps the larger 130ms allowance. clockOff drifts down slowly
+       (2.5%) so a faster-path outlier cannot yank the estimate. */
+    var ageCap=net.dcOpen?65:130;
     if(net.clockOff==null){net.clockOff=sample;net.ageMs=0;}
-    else if(sample<net.clockOff)net.clockOff+=(sample-net.clockOff)*0.06;
+    else if(sample<net.clockOff)net.clockOff+=(sample-net.clockOff)*0.025;
     else net.clockOff+=(sample-net.clockOff)*0.002;
-    var ageMs=clamp(sample-net.clockOff,0,130);
-    net.ageMs=net.ageMs==null?ageMs:net.ageMs+(ageMs-net.ageMs)*0.35;
-    age=clamp(net.ageMs,0,130)/1000;
+    var rawAge=clamp(sample-net.clockOff,0,ageCap);
+    if(net.ageMs==null)net.ageMs=rawAge;
+    else{
+      /* slow 0.12 smoothing and at most +-5ms change per snapshot:
+         one Wi-Fi jitter spike cannot swing the extrapolation */
+      var nextAge=net.ageMs+(rawAge-net.ageMs)*0.12;
+      nextAge=net.ageMs+clamp(nextAge-net.ageMs,-5,5);
+      net.ageMs=clamp(nextAge,0,ageCap);
+    }
+    age=clamp(net.ageMs,0,ageCap)/1000;
   }
   state=msg.st;server=msg.sv;rally=msg.rl;
   if(isFinite(msg.stT))stateT=msg.stT;
@@ -3264,8 +3296,14 @@ function guestPredictContact(p){
   p.x=origPX;p.y=origPY;
   if(ball.vx!==pvx||ball.vy!==pvy){
     var now=performance.now();
+    /* Direct (WebRTC) snapshots come back within a couple of frames,
+       so a long grace used to leave a mispredicted contact fighting
+       the host for 350ms+ before snapping back — the intermittent
+       jump on the direct link. Direct: ~2.5 RTTs (90-220ms); relay:
+       1.3 RTTs (220-600ms). */
     net.predBall={vx:ball.vx,vy:ball.vy,
-      until:now+clamp((net.rttMs||300)*1.1,350,800)};
+      until:now+(net.dcOpen?clamp((net.rttMs||40)*2.5,90,220)
+                          :clamp((net.rttMs||250)*1.3,220,600))};
     net.predHitAt=now;
     net.suppressPop=1;net.suppressSfx=1;net.suppressHitFx=1;
   }else{
@@ -3326,8 +3364,10 @@ function guestStep(dt){
     for(var i=0;i<steps;i++){
       guestBallPhysics(ball,sub);
       if(state==="rally"||state==="serve"){
+        /* only my own Hayun (right): the host simulates and judges
+           Hajun, so predicting the opponent's contact here often
+           disagreed with the host and snapped the ball back */
         guestPredictContact(players.right);
-        guestPredictContact(players.left);
       }
     }
   }
